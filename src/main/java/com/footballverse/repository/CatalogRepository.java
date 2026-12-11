@@ -3,6 +3,7 @@ package com.footballverse.repository;
 import com.footballverse.model.CatalogData.*;
 import com.footballverse.service.HistoricalCatalog;
 import com.mongodb.client.model.BulkWriteOptions;
+import com.mongodb.client.model.ReplaceOptions;
 import com.mongodb.client.model.UpdateOneModel;
 import org.bson.Document;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -26,6 +27,16 @@ public class CatalogRepository {
     private final MongoTemplate mongo;
 
     public CatalogRepository(MongoTemplate mongo) { this.mongo = mongo; }
+
+    public boolean hasImport(String key, String fingerprint) {
+        return mongo.getCollection("catalog_imports").find(new Document("_id", key).append("fingerprint", fingerprint))
+                .projection(new Document("_id", 1)).first() != null;
+    }
+
+    public void recordImport(String key, String fingerprint) {
+        mongo.getCollection("catalog_imports").replaceOne(new Document("_id", key),
+                new Document("_id", key).append("fingerprint", fingerprint), new ReplaceOptions().upsert(true));
+    }
 
     public long syncRatings(HistoricalCatalog catalog) {
         if (!"footballverse".equals(mongo.getDb().getName())) {
@@ -76,6 +87,7 @@ public class CatalogRepository {
         var allSquads = java.util.Arrays.stream(Competition.values()).flatMap(c -> catalog.squads(c).stream()).toList();
         upsert(Squad.class, "historical_squads", allSquads, Squad::id);
         upsert(SeasonPlayer.class, "player_seasons", catalog.records(), SeasonPlayer::id);
+        mongo.getCollection("catalog_imports").deleteOne(new Document("_id", "portraits"));
     }
 
     private <T> void upsert(Class<T> type, String collection, List<T> rows, Function<T, String> id) {

@@ -591,6 +591,39 @@ class GameFlowTests {
                 id, 9, 82, positions, positions.stream().map(Enum::name).toList(), true, new Document());
     }
 
+    @Test
+    void indexedEligibilityAgreesWithExhaustiveAssignments() {
+        var random = new Random(109);
+        var roles = List.of(Position.LW, Position.ST, Position.RW, Position.AM);
+        var squad = squad("TEST", "A", "1970", Competition.WORLD_CUP);
+        for (int sample = 0; sample < 120; sample++) {
+            var players = new ArrayList<SeasonPlayer>();
+            var picked = new HashSet<String>();
+            for (int i = 0; i < 7; i++) {
+                var positions = EnumSet.noneOf(Position.class);
+                roles.forEach(role -> { if (random.nextBoolean()) positions.add(role); });
+                var player = player(squad, "player-" + i, positions);
+                players.add(player);
+                if (random.nextInt(4) == 0) picked.add(player.playerId());
+            }
+            var needs = random.ints(random.nextInt(1, 7), 0, roles.size()).mapToObj(roles::get).toList();
+            var availability = new Availability(new HistoricalCatalog(List.of(), List.of(squad), players));
+            assertEquals(exhaustiveMatch(needs, players, picked, 0),
+                    availability.canFill(Competition.WORLD_CUP, needs, picked), "case " + sample);
+        }
+    }
+
+    private boolean exhaustiveMatch(List<Position> needs, List<SeasonPlayer> players, Set<String> used, int slot) {
+        if (slot == needs.size()) return true;
+        for (var player : players) {
+            if (!player.positions().contains(needs.get(slot)) || !used.add(player.playerId())) continue;
+            boolean possible = exhaustiveMatch(needs, players, used, slot + 1);
+            used.remove(player.playerId());
+            if (possible) return true;
+        }
+        return false;
+    }
+
     static class TestClock extends Clock {
         long now = 1_000_000;
         @Override public ZoneId getZone() { return ZoneOffset.UTC; }

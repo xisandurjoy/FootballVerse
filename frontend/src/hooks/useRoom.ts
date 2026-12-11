@@ -15,12 +15,15 @@ export function useRoom(code: string, token: string) {
   const request = useRef(0)
   const generation = useRef(0)
   const latestView = useRef<Room | undefined>(undefined)
+  const lastResponse = useRef(0)
+  const flushUpdates = useRef<() => void>(() => {})
 
   const acceptView = useCallback((view: Room, started: number) => {
     const previous = latestView.current
     if (previous && (view.revision < previous.revision ||
       (view.revision === previous.revision && view.serverTime < previous.serverTime))) return
     latestView.current = view
+    lastResponse.current = Date.now()
     setRoom(view)
     setServerOffset(view.serverTime - (started + Date.now()) / 2)
     setLoadError('')
@@ -46,6 +49,26 @@ export function useRoom(code: string, token: string) {
     generation.current++
     void refresh()
     let closed = false
+    let socketReady = false
+    let queued: number | undefined
+    let newestRevision = -1
+    let presenceChanged = false
+    let expiredDeadline: number | undefined
+    function scheduleRefresh() {
+      if (closed || acting.current || queued !== undefined) return
+      queued = window.setTimeout(() => {
+        queued = undefined
+        if (acting.current) return
+        const current = latestView.current
+        const expired = current?.dice?.deadline === expiredDeadline && expiredDeadline !== undefined && !current?.dice?.locked
+        const needsRefresh = presenceChanged || expired || newestRevision > (current?.revision ?? -1)
+        presenceChanged = false
+        expiredDeadline = undefined
+        newestRevision = -1
+        if (needsRefresh) void refresh()
+      }, 30)
+    }
+    flushUpdates.current = scheduleRefresh
     const client = new Client({
       brokerURL: (location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws',
       reconnectDelay: 1800,
@@ -54,15 +77,29 @@ export function useRoom(code: string, token: string) {
       connectionTimeout: 6000,
       onConnect: () => {
         if (closed) return
-        client.subscribe('/topic/rooms/' + code, () => void refresh(), { Authorization: 'Bearer ' + token })
+        client.subscribe('/topic/rooms/' + code, ({ body }) => {
+          if (/^r\d+$/.test(body)) {
+            const revision = Number(body.slice(1))
+            if (revision <= (latestView.current?.revision ?? -1)) return
+            newestRevision = Math.max(newestRevision, revision)
+          } else if (/^d\d+$/.test(body)) {
+            const deadline = Number(body.slice(1))
+            const view = latestView.current
+            if (deadline !== view?.dice?.deadline || view.you !== view.dice.activeId) return
+            expiredDeadline = deadline
+          } else presenceChanged = true
+          scheduleRefresh()
+        }, { Authorization: 'Bearer ' + token })
+        socketReady = true
         setConnected(true)
         void refresh()
       },
-      onWebSocketClose: () => { if (!closed) setConnected(false) },
-      onStompError: () => { if (!closed) setConnected(false) },
+      onWebSocketClose: () => { socketReady = false; if (!closed) setConnected(false) },
+      onStompError: () => { socketReady = false; if (!closed) setConnected(false) },
     })
     function pause() {
       request.current++
+      socketReady = false
       setConnected(false)
       void client.deactivate({ force: true })
     }
@@ -78,11 +115,17 @@ export function useRoom(code: string, token: string) {
     window.addEventListener('pageshow', restore)
     window.addEventListener('offline', pause)
     window.addEventListener('online', resume)
-    const interval = window.setInterval(() => void refresh(), 5000)
+    const interval = window.setInterval(() => {
+      if (navigator.onLine && !acting.current && (!socketReady || Date.now() - lastResponse.current >= 15000)) {
+        void refresh()
+      }
+    }, 5000)
     return () => {
       closed = true
       generation.current++
       window.clearInterval(interval)
+      window.clearTimeout(queued)
+      flushUpdates.current = () => {}
       window.removeEventListener('pagehide', pause)
       window.removeEventListener('pageshow', restore)
       window.removeEventListener('offline', pause)
@@ -114,6 +157,7 @@ export function useRoom(code: string, token: string) {
     } finally {
       setBusy(false)
       acting.current = false
+      flushUpdates.current()
     }
   }, [room, code, token, refresh, acceptView])
 

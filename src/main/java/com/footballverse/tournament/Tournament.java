@@ -3,6 +3,7 @@ package com.footballverse.tournament;
 import com.footballverse.model.Room.Participant;
 import com.footballverse.simulation.MatchEngine;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 
 public final class Tournament {
@@ -16,6 +17,8 @@ public final class Tournament {
 
     public static Result play(List<Participant> participants, MatchEngine engine) {
         var rounds = new ArrayList<Round>();
+        var teams = new HashMap<String, MatchEngine.Team>();
+        participants.forEach(team -> teams.put(team.id(), engine.prepare(team)));
         var remaining = participants;
         while (remaining.size() > 1) {
             var matches = new ArrayList<Match>();
@@ -23,7 +26,7 @@ public final class Tournament {
             for (int i = 0; i < remaining.size(); i += 2) {
                 Participant home = remaining.get(i);
                 Participant away = remaining.get(i + 1);
-                var match = engine.play(home, away);
+                var match = engine.play(teams.get(home.id()), teams.get(away.id()));
                 matches.add(match);
                 winners.add(match.home().win() ? home : away);
             }

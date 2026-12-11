@@ -23,7 +23,7 @@ public final class DatasetImporter {
         var coverage = new HashMap<String, Document>();
         for (JsonNode row : array(directory.resolve(COVERAGE))) {
             String key = squadId(Competition.UCL, required(row, "season"), required(row, "teamId"));
-            if (coverage.putIfAbsent(key, Document.parse(row.toString())) != null) {
+            if (coverage.putIfAbsent(key, ArchiveDocument.from(row)) != null) {
                 throw new IllegalStateException("Duplicate squad coverage " + key);
             }
         }
@@ -87,8 +87,8 @@ public final class DatasetImporter {
                 records.add(new SeasonPlayer(recordId, id, competition, playerId, original, name,
                         row.path("jerseyNumber").isIntegralNumber() ? row.get("jerseyNumber").asInt() : null,
                         ratingNode.asInt(), Set.copyOf(positions), List.copyOf(originalPositions),
-                        originalVerified || overlay != null, Document.parse(row.toString()),
-                        overlay == null ? null : Document.parse(overlay.toString())));
+                        originalVerified || overlay != null, ArchiveDocument.from(row),
+                        overlay == null ? null : ArchiveDocument.from(overlay)));
             }
         }
         if (!enrichment.isEmpty()) throw new IllegalStateException("Enrichment contains an unknown archive record");

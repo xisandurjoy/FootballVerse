@@ -7,19 +7,20 @@ import java.util.List;
 public record TeamRatings(Integer overall, Integer attack, Integer defense) {
     public static TeamRatings from(List<Pick> picks) {
         if (picks.isEmpty()) return new TeamRatings(null, null, null);
-        return new TeamRatings((int) Math.round(picks.stream().mapToInt(Pick::rating).average().orElseThrow()),
-                weighted(picks, true), weighted(picks, false));
-    }
-
-    private static Integer weighted(List<Pick> picks, boolean attack) {
-        double sum = 0;
-        double total = 0;
+        int overall = 0;
+        double attackSum = 0, attackTotal = 0, defenseSum = 0, defenseTotal = 0;
         for (Pick pick : picks) {
-            double weight = attack ? attackWeight(pick.position()) : defenseWeight(pick.position());
-            sum += weight * pick.rating();
-            total += weight;
+            int rating = pick.rating();
+            double attack = attackWeight(pick.position()), defense = defenseWeight(pick.position());
+            overall += rating;
+            attackSum += attack * rating;
+            defenseSum += defense * rating;
+            attackTotal += attack;
+            defenseTotal += defense;
         }
-        return total == 0 ? null : (int) Math.round(sum / total);
+        return new TeamRatings((int) Math.round((double) overall / picks.size()),
+                attackTotal == 0 ? null : (int) Math.round(attackSum / attackTotal),
+                defenseTotal == 0 ? null : (int) Math.round(defenseSum / defenseTotal));
     }
 
     static double attackWeight(Position position) {

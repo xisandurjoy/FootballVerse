@@ -25,8 +25,8 @@ import java.util.function.BiFunction;
 
 @Service
 public class RoomService {
-    public record Changed(String code, Long newDeadline) {
-        public Changed(String code) { this(code, null); }
+    public record Changed(String code, Long revision, Long newDeadline) {
+        public Changed(String code) { this(code, null, null); }
     }
     private static final String CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private final RoomStore store;
@@ -110,7 +110,9 @@ public class RoomService {
     }
 
     public View view(Room room, String token, java.util.function.Predicate<String> connected) {
-        String memberId = requireMember(room, token).id();
+        var viewer = requireMember(room, token);
+        String memberId = viewer.id();
+        var draftView = room.phase() == Phase.DRAFT ? draft.view(room, viewer) : null;
         var host = room.participants().getFirst().id();
         var members = room.participants().stream().map(p -> {
             boolean ownTeam = memberId.equals(p.id());
@@ -119,15 +121,15 @@ public class RoomService {
             return new Member(p.id(), p.name(), showSettings ? p.formation() : null, showSettings ? p.style() : null,
                     p.configured(), p.ready(), host.equals(p.id()), !room.departed().contains(p.id()) && connected.test(p.id()),
                     p.picks().size(), picks, ownTeam ? TeamRatings.from(picks) : null,
-                    ownTeam && room.phase() == Phase.DRAFT ? draft.rearrangements(room, p) : Map.of());
+                    ownTeam && draftView != null ? draftView.rearrangements() : Map.of());
         }).toList();
         boolean filled = room.phase() == Phase.LOBBY && room.participants().size() == room.capacity();
-        String availabilityError = room.phase() == Phase.DRAFT ? draft.recoveryMessage(room)
+        String availabilityError = draftView != null ? draftView.availabilityError()
                 : filled ? formationError(room) : null;
         return new View(room.code(), room.revision(), clock.millis(), memberId, room.competition(), room.format(),
                 room.capacity(), room.seconds(), room.phase(), members,
                 filled && availabilityError == null && room.participants().stream().allMatch(Participant::ready),
-                availabilityError, room.phase() == Phase.DRAFT ? draft.view(room, memberId) : null, room.result(), room.rematchCode());
+                availabilityError, draftView == null ? null : draftView.dice(), room.result(), room.rematchCode());
     }
 
     public void leaveCompleted(String code, String token) {
@@ -283,7 +285,7 @@ public class RoomService {
         if (saved) {
             boolean newTurn = after.turn() != null &&
                     (before.turn() == null || before.turn().number() != after.turn().number());
-            events.publishEvent(new Changed(after.code(), newTurn ? after.turn().deadline() : null));
+            events.publishEvent(new Changed(after.code(), after.revision(), newTurn ? after.turn().deadline() : null));
         }
         return saved;
     }

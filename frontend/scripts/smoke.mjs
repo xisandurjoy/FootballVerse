@@ -108,8 +108,9 @@ async function smoke(competition, capacity) {
       assert.equal(participant.picks.at(-1).recordId, card.id)
       if (committed.dice) {
         assert.equal(committed.dice.turn, turn + 1)
-        assert.equal(committed.dice.skips, 3)
+        assert.equal(committed.dice.skips, 0)
         assert.equal(committed.dice.picksOpen, false)
+        assert.equal((await view(guests[(turn + 1) % capacity])).dice.skips, 3)
       }
     }
     const final = await view(host)

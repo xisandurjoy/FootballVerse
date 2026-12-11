@@ -20,7 +20,7 @@ COPY datasets/*.json /app/datasets/
 COPY datasets/portraits-v4/ /app/datasets/portraits-v4/
 ENV SPRING_PROFILES_ACTIVE=render \
     FOOTBALLVERSE_DATASETS=/app/datasets \
-    JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=60.0 -XX:+UseSerialGC -XX:ActiveProcessorCount=2"
+    JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=60.0 -XX:+UseSerialGC -XX:ActiveProcessorCount=1"
 USER 10001:10001
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/footballverse.jar"]

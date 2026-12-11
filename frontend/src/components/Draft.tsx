@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CircleAlert, Clock3, Dices, ListOrdered, RotateCcw, Shirt, UserRound } from 'lucide-react'
-import type { Card, DiceAction, Options, Room } from '../types'
+import type { Card, Dice, DiceAction, Options, Room } from '../types'
 import { competition, ratingClass, styleLabel } from '../types'
 import type { RoomAction } from '../hooks/useRoom'
 import { Pitch } from './Pitch'
@@ -35,8 +35,6 @@ export function Draft({ room, options, act, busy, offset, refresh }: {
   const canPick = yourTurn && dice.picksOpen && !busy
   const [selection, setSelection] = useState<{ turn: number; id: string }>()
   const [movingId, setMovingId] = useState<string>()
-  const [clock, setClock] = useState(Date.now())
-  const remaining = Math.max(0, Math.ceil((dice.deadline - clock - offset) / 1000))
   const current = yourTurn && selection?.turn === dice.turn
     ? dice.draw?.players.find(card => card.id === selection.id && card.status === 'AVAILABLE')
     : undefined
@@ -45,17 +43,21 @@ export function Draft({ room, options, act, busy, offset, refresh }: {
   const slots = options.formations[me.formation!]
   const labels = competition[room.competition]
 
-  useEffect(() => {
-    setClock(Date.now())
-    const ticker = window.setInterval(() => setClock(Date.now()), 200)
-    const atDeadline = Math.max(0, dice.deadline - Date.now() - offset)
-    const timer = atDeadline > 0 ? window.setTimeout(() => void refresh(), atDeadline + 120) : undefined
-    return () => { window.clearInterval(ticker); window.clearTimeout(timer) }
-  }, [dice.deadline, offset, refresh])
-
   function roll(action: DiceAction) {
     setSelection(undefined)
     void act('dice', { action })
+  }
+  function revealPitch(card: HTMLButtonElement) {
+    const draft = card.closest('.draft-grid')
+    const pitch = draft?.querySelector<HTMLElement>('.pitch-panel')
+    if (!pitch || getComputedStyle(pitch).order !== '-1') return
+    const controls = draft?.querySelector('.dice-controls')
+    const stickyHeight = controls && getComputedStyle(controls).position === 'sticky'
+      ? controls.getBoundingClientRect().height : 0
+    const bounds = pitch.getBoundingClientRect()
+    if (bounds.top < stickyHeight || bounds.bottom > window.innerHeight) {
+      window.scrollBy({ top: bounds.top - stickyHeight - 8 })
+    }
   }
   async function selectSlot(slot: number) {
     if (busy) return
@@ -91,20 +93,7 @@ export function Draft({ room, options, act, busy, offset, refresh }: {
     <div className="draft-grid">
       <section className="panel dice-panel">
         <div className="panel-heading"><h2>Squad draw</h2><span>TURN {dice.turn + 1}</span></div>
-        <div className="dice-controls">
-          <div className="timer-row"><span><Clock3 size={19} /> {dice.locked ? 'Normal skips closed' : remaining > 0 ? 'Dice timer' : 'Dice time ended'}</span><strong>{dice.locked ? '—' : remaining + 's'}</strong></div>
-          {dice.draw ? <>
-            <div className="draw-label"><span>{dice.draw.teamCode}</span><div><h3>{dice.draw.team}</h3><p>{labels.edition} {dice.draw.edition}</p></div></div>
-            {yourTurn && <><div className="skip-row"><span>Skips remaining</span><strong>{dice.skips}/3</strong></div>
-            <div className="skip-buttons">
-              <button className="button button-small button-outline" disabled={!yourTurn || busy || remaining === 0 || !dice.anotherTeam} onClick={() => roll('TEAM')}><RotateCcw size={15} /> Another {labels.team}</button>
-              <button className="button button-small button-outline" disabled={!yourTurn || busy || remaining === 0 || !dice.anotherEdition} onClick={() => roll('EDITION')}><RotateCcw size={15} /> Another {labels.edition}</button>
-            </div>
-            {dice.emergency && <button className="button button-gold emergency" disabled={!yourTurn || busy} onClick={() => roll('EMERGENCY')}><CircleAlert size={18} /> Emergency dice</button>}
-            </>}
-          </> : yourTurn ? <button className="button button-primary full" disabled={busy} onClick={() => roll('ROLL')}><Dices size={20} /> {remaining ? 'Roll dice' : 'Roll default dice'}</button>
-            : <p className="muted">Waiting for the draw.</p>}
-        </div>
+        <DiceControls dice={dice} yourTurn={yourTurn} busy={busy} offset={offset} labels={labels} roll={roll} refresh={refresh} />
         {yourTurn && dice.draw && <div className="squad-list">
           <div className="squad-heading"><h3>Historical squad</h3>
             <span>
@@ -117,9 +106,10 @@ export function Draft({ room, options, act, busy, offset, refresh }: {
           {dice.draw.players.map(card => <button key={card.id} type="button"
             disabled={!canPick || card.status !== 'AVAILABLE'}
             className={'player-card ' + ratingClass(card.rating) + (current?.id === card.id ? ' selected' : '')}
-            aria-pressed={current?.id === card.id} onClick={() => {
+            aria-pressed={current?.id === card.id} onClick={event => {
               setMovingId(undefined)
               setSelection({ turn: dice.turn, id: card.id })
+              if (event.detail > 0) revealPitch(event.currentTarget)
             }}>
             <PlayerPortrait files={card.portraits} />
             <span className="player-summary"><strong>{card.name ?? 'Unresolved player'}</strong>
@@ -158,4 +148,41 @@ export function Draft({ room, options, act, busy, offset, refresh }: {
       </section>
     </div>
   </main>
+}
+
+function DiceControls({ dice, yourTurn, busy, offset, labels, roll, refresh }: {
+  dice: Dice; yourTurn: boolean; busy: boolean; offset: number; labels: { team: string; edition: string }
+  roll: (action: DiceAction) => void; refresh: () => Promise<void>
+}) {
+  const [clock, setClock] = useState(Date.now())
+  const remaining = Math.max(0, Math.ceil((dice.deadline - clock - offset) / 1000))
+  useEffect(() => {
+    let ticker: number | undefined
+    const deadline = dice.deadline - offset
+    function tick() {
+      const now = Date.now()
+      setClock(now)
+      const left = deadline - now
+      if (left > 0) ticker = window.setTimeout(tick, left % 1000 || 1000)
+    }
+    tick()
+    const atDeadline = deadline - Date.now()
+    const timer = yourTurn && atDeadline > 0 ? window.setTimeout(() => void refresh(), atDeadline + 120) : undefined
+    return () => { window.clearTimeout(ticker); window.clearTimeout(timer) }
+  }, [dice.deadline, offset, yourTurn, refresh])
+
+  return <div className="dice-controls">
+    <div className="timer-row"><span><Clock3 size={19} /> {dice.locked ? 'Normal skips closed' : remaining > 0 ? 'Dice timer' : 'Dice time ended'}</span><strong>{dice.locked ? '—' : remaining + 's'}</strong></div>
+    {dice.draw ? <>
+      <div className="draw-label"><span>{dice.draw.teamCode}</span><div><h3>{dice.draw.team}</h3><p>{labels.edition} {dice.draw.edition}</p></div></div>
+      {yourTurn && <><div className="skip-row"><span>Skips remaining</span><strong>{dice.skips}/3</strong></div>
+      <div className="skip-buttons">
+        <button className="button button-small button-outline" disabled={busy || remaining === 0 || !dice.anotherTeam} onClick={() => roll('TEAM')}><RotateCcw size={15} /> Another {labels.team}</button>
+        <button className="button button-small button-outline" disabled={busy || remaining === 0 || !dice.anotherEdition} onClick={() => roll('EDITION')}><RotateCcw size={15} /> Another {labels.edition}</button>
+      </div>
+      {dice.emergency && <button className="button button-gold emergency" disabled={busy} onClick={() => roll('EMERGENCY')}><CircleAlert size={18} /> Emergency dice</button>}
+      </>}
+    </> : yourTurn ? <button className="button button-primary full" disabled={busy} onClick={() => roll('ROLL')}><Dices size={20} /> {remaining ? 'Roll dice' : 'Roll default dice'}</button>
+      : <p className="muted">Waiting for the draw.</p>}
+  </div>
 }

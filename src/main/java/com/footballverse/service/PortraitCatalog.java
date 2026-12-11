@@ -18,7 +18,8 @@ public final class PortraitCatalog {
     private final Map<String, List<String>> byPlayer;
     private final Map<String, Set<String>> aliases = new HashMap<>();
     private final Path cacheDirectory;
-    private volatile Map<String, Document> cached = Map.of();
+    private record Cache(Map<String, Document> metadata, Map<String, List<String>> images) {}
+    private volatile Cache cache = new Cache(Map.of(), Map.of());
     private FileTime loadedAt;
 
     public PortraitCatalog(List<SeasonPlayer> records, Path datasetDirectory) {
@@ -72,17 +73,12 @@ public final class PortraitCatalog {
 
     public List<String> images(String canonicalPlayerId) {
         if (canonicalPlayerId == null) return List.of();
-        var prior = byPlayer.getOrDefault(canonicalPlayerId, List.of());
-        var portrait = cached.get(canonicalPlayerId);
-        if (portrait == null) return prior;
-        var images = new ArrayList<String>();
-        images.add("v4/" + portrait.getString("asset"));
-        prior.stream().filter(asset -> !asset.startsWith("https://")).forEach(images::add);
-        return List.copyOf(images);
+        var local = cache.images.get(canonicalPlayerId);
+        return local == null ? byPlayer.getOrDefault(canonicalPlayerId, List.of()) : local;
     }
 
     public Map<String, Document> cachedPortraits() {
-        return cached;
+        return cache.metadata;
     }
 
     @Scheduled(fixedDelay = 5000)
@@ -93,7 +89,7 @@ public final class PortraitCatalog {
         try {
             var updatedAt = Files.getLastModifiedTime(index);
             if (updatedAt.equals(loadedAt)) return;
-            var next = new HashMap<>(cached);
+            var next = new HashMap<>(cache.metadata);
             Document.parse(Files.readString(index)).forEach((id, value) -> {
                 if (!(value instanceof Document entry)) return;
                 var asset = entry.getString("asset");
@@ -111,7 +107,15 @@ public final class PortraitCatalog {
                             .append("url", "/portraits/v4/" + asset));
                 }
             });
-            cached = Map.copyOf(next);
+            var images = new HashMap<String, List<String>>();
+            next.forEach((id, portrait) -> {
+                var sources = new ArrayList<String>();
+                sources.add("v4/" + portrait.getString("asset"));
+                byPlayer.getOrDefault(id, List.of()).stream().filter(asset -> !asset.startsWith("https://"))
+                        .forEach(sources::add);
+                images.put(id, List.copyOf(sources));
+            });
+            cache = new Cache(Map.copyOf(next), Map.copyOf(images));
             loadedAt = updatedAt;
         } catch (IOException | RuntimeException failure) {
             LOGGER.warn("Could not refresh the v4 portrait cache: {}", failure.getClass().getSimpleName());

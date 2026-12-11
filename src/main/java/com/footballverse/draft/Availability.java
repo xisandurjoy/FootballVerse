@@ -10,9 +10,10 @@ import java.util.stream.Collectors;
 
 @Component
 public class Availability {
+    private static final Position[] POSITIONS = Position.values();
     private final HistoricalCatalog catalog;
     private final Map<Competition, Map<Integer, List<String>>> plans = new ConcurrentHashMap<>();
-    private final Map<Competition, Set<String>> multiPosition = new EnumMap<>(Competition.class);
+    private final Map<Competition, Pool> pools = new EnumMap<>(Competition.class);
     private final Map<Competition, PoolSize> poolSizes = new EnumMap<>(Competition.class);
     public record PoolSize(int goalkeepers, int outfield, int total) {
         public boolean supports(int capacity) {
@@ -25,13 +26,8 @@ public class Availability {
         var usedPositions = Formations.ALL.values().stream().flatMap(List::stream)
                 .map(Formations.Slot::position).collect(Collectors.toSet());
         for (var competition : Competition.values()) {
-            var seen = new HashSet<String>();
-            var multiple = new HashSet<String>();
-            catalog.eligibleIds(competition).values().forEach(ids -> ids.forEach(id -> {
-                if (!seen.add(id)) multiple.add(id);
-            }));
-            multiPosition.put(competition, Set.copyOf(multiple));
             var eligible = catalog.eligibleIds(competition);
+            pools.put(competition, Pool.index(eligible));
             var goalkeepers = eligible.getOrDefault(Position.GK, List.of());
             var outfield = usedPositions.stream().filter(position -> position != Position.GK)
                     .flatMap(position -> eligible.getOrDefault(position, List.of()).stream())
@@ -83,30 +79,111 @@ public class Availability {
     }
 
     public boolean canFill(Competition competition, List<Position> needs, Set<String> picked) {
-        var pool = catalog.eligibleIds(competition);
-        var ordered = needs.stream().sorted(Comparator.comparingInt(p -> pool.getOrDefault(p, List.of()).size())).toList();
-        var remainingByPosition = ordered.stream().collect(Collectors.groupingBy(p -> p, Collectors.counting()));
-        var multiple = multiPosition.get(competition);
-        boolean singlesSuffice = true;
-        for (var need : remainingByPosition.entrySet()) {
-            int available = 0;
-            int singles = 0;
-            for (String id : pool.getOrDefault(need.getKey(), List.of())) {
-                if (!picked.contains(id)) {
-                    available++;
-                    if (!multiple.contains(id)) singles++;
-                    if (singles >= need.getValue()) break;
+        return prepare(competition, picked).canFill(counts(needs), null);
+    }
+
+    static int[] counts(List<Position> needs) {
+        var counts = new int[POSITIONS.length];
+        for (var position : needs) counts[position.ordinal()]++;
+        return counts;
+    }
+
+    Prepared prepare(Competition competition, Set<String> picked) {
+        return new Prepared(pools.get(competition), picked);
+    }
+
+    private record Pool(Map<String, Integer> ids, int[][] candidates, int[] masks, int[] order, int[] singles) {
+        static Pool index(Map<Position, List<String>> eligible) {
+            var ids = new HashMap<String, Integer>();
+            var candidates = new int[POSITIONS.length][];
+            for (var position : POSITIONS) {
+                candidates[position.ordinal()] = eligible.getOrDefault(position, List.of()).stream()
+                        .mapToInt(id -> ids.computeIfAbsent(id, unused -> ids.size())).toArray();
+            }
+            var masks = new int[ids.size()];
+            var singles = new int[POSITIONS.length];
+            for (int i = 0; i < candidates.length; i++) {
+                for (int id : candidates[i]) masks[id] |= 1 << i;
+            }
+            for (int mask : masks) {
+                if (Integer.bitCount(mask) == 1) singles[Integer.numberOfTrailingZeros(mask)]++;
+            }
+            var order = Arrays.stream(POSITIONS).sorted(Comparator.comparingInt(p -> candidates[p.ordinal()].length))
+                    .mapToInt(Position::ordinal).toArray();
+            return new Pool(Map.copyOf(ids), candidates, masks, order, singles);
+        }
+    }
+
+    // Request-local workspace. Only the indexed pools are shared between rooms.
+    static final class Prepared {
+        private final Pool pool;
+        private final boolean[] blocked;
+        private final int[] available;
+        private final int[] singles;
+        private int[] assignments;
+        private int[] visited;
+
+        private Prepared(Pool pool, Set<String> picked) {
+            this.pool = pool;
+            blocked = new boolean[pool.masks.length];
+            available = Arrays.stream(pool.candidates).mapToInt(values -> values.length).toArray();
+            singles = pool.singles.clone();
+            for (String id : picked) {
+                Integer index = pool.ids.get(id);
+                if (index == null) continue;
+                blocked[index] = true;
+                int mask = pool.masks[index];
+                if (Integer.bitCount(mask) == 1) singles[Integer.numberOfTrailingZeros(mask)]--;
+                for (int positions = mask; positions != 0; positions &= positions - 1) {
+                    available[Integer.numberOfTrailingZeros(positions)]--;
                 }
             }
-            if (available < need.getValue()) return false;
-            if (singles < need.getValue()) singlesSuffice = false;
         }
-        if (singlesSuffice) return true;
-        var assignments = new HashMap<String, Position>();
-        for (Position position : ordered) {
-            if (!match(position, pool, assignments, picked, new HashSet<>())) return false;
+
+        boolean canFill(int[] needs, String extraPlayer) {
+            int extra = extraPlayer == null ? -1 : pool.ids.getOrDefault(extraPlayer, -1);
+            if (extra >= 0 && blocked[extra]) extra = -1;
+            int mask = extra < 0 ? 0 : pool.masks[extra];
+            boolean singlesSuffice = true;
+            for (int i = 0; i < needs.length; i++) {
+                int bit = 1 << i;
+                if (needs[i] > available[i] - ((mask & bit) == 0 ? 0 : 1)) return false;
+                if (needs[i] > singles[i] - (mask == bit ? 1 : 0)) singlesSuffice = false;
+            }
+            if (singlesSuffice) return true;
+            if (assignments == null) {
+                assignments = new int[blocked.length];
+                visited = new int[blocked.length];
+            } else {
+                Arrays.fill(assignments, 0);
+                Arrays.fill(visited, 0);
+            }
+            int attempt = 0;
+            for (int position : pool.order) {
+                for (int remaining = needs[position]; remaining > 0; remaining--) {
+                    if (!match(position, extra, ++attempt)) return false;
+                }
+            }
+            return true;
         }
-        return true;
+
+        private boolean match(int position, int extra, int attempt) {
+            for (int candidate : pool.candidates[position]) {
+                if (candidate != extra && !blocked[candidate] && assignments[candidate] == 0) {
+                    assignments[candidate] = position + 1;
+                    return true;
+                }
+            }
+            for (int candidate : pool.candidates[position]) {
+                if (candidate == extra || blocked[candidate] || visited[candidate] == attempt) continue;
+                visited[candidate] = attempt;
+                if (match(assignments[candidate] - 1, extra, attempt)) {
+                    assignments[candidate] = position + 1;
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     public List<String> shortages(Competition competition, List<Position> needs, Set<String> picked) {
@@ -121,23 +198,4 @@ public class Availability {
         return details;
     }
 
-    private boolean match(Position position, Map<Position, List<String>> pool, Map<String, Position> assignments,
-                          Set<String> picked, Set<String> visited) {
-        var candidates = pool.getOrDefault(position, List.of());
-        for (String candidate : candidates) {
-            if (!picked.contains(candidate) && !assignments.containsKey(candidate) && visited.add(candidate)) {
-                assignments.put(candidate, position);
-                return true;
-            }
-        }
-        for (String candidate : candidates) {
-            if (picked.contains(candidate) || !visited.add(candidate)) continue;
-            var assigned = assignments.get(candidate);
-            if (assigned == null || match(assigned, pool, assignments, picked, visited)) {
-                assignments.put(candidate, position);
-                return true;
-            }
-        }
-        return false;
-    }
 }

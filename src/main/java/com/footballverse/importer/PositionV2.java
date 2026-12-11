@@ -17,11 +17,20 @@ import java.util.*;
 
 public final class PositionV2 {
     public static final String FILE = "FootballVerse_AllPlayerPositions_v2.json";
-    private static final String SECONDARY_FILE = "FootballVerse_SecondaryPositions.json";
+    public static final String SECONDARY_FILE = "FootballVerse_SecondaryPositions.json";
 
     private PositionV2() {}
 
-    private record Override(String originalId, String canonicalId, JsonNode record, JsonNode evidence) {}
+    private record Evidence(JsonNode claims, Map<Integer, Document> parsed) {
+        Document get(int index) {
+            return parsed.computeIfAbsent(index, key -> {
+                var claim = claims.get(key);
+                if (claim == null || !claim.isObject()) throw new IllegalStateException("Missing v2 position evidence");
+                return ArchiveDocument.from(claim);
+            });
+        }
+    }
+    private record Override(String originalId, String canonicalId, JsonNode record, Evidence evidence) {}
 
     public static HistoricalCatalog apply(Path directory, HistoricalCatalog archive) {
         Path path = directory.resolve(FILE);
@@ -39,13 +48,14 @@ public final class PositionV2 {
         for (var player : mapping) {
             String original = player.path("playerId").asString();
             String canonical = player.path("canonicalPlayerId").asString();
+            var evidence = new Evidence(player.path("evidence"), new HashMap<>());
             if (original.isBlank() || canonical.isBlank() || !player.path("recordOverrides").isArray()) {
                 throw new IllegalStateException("Missing player identity or record overrides in position v2");
             }
             for (var record : player.path("recordOverrides")) {
                 String id = record.path("recordId").asString();
                 if (id.isBlank() || byRecord.putIfAbsent(id,
-                        new Override(original, canonical, record, player.path("evidence"))) != null) {
+                        new Override(original, canonical, record, evidence)) != null) {
                     throw new IllegalStateException("Missing or duplicate record ID in position v2");
                 }
                 if (record.path("positionVerified").asBoolean()) {
@@ -70,15 +80,11 @@ public final class PositionV2 {
                     || record.path("positionStatus").asString().isBlank() || positions.isEmpty()) {
                 throw new IllegalStateException("Incomplete position v2 metadata for " + source.id());
             }
-            var metadata = Document.parse(record.toString())
+            var metadata = ArchiveDocument.from(record)
                     .append("catalogVersion", 2).append("canonicalPlayerId", match.canonicalId());
             var evidence = new ArrayList<Document>();
             for (var index : record.path("evidenceIndexes")) {
-                var claim = match.evidence().get(index.asInt());
-                if (claim == null || !claim.isObject()) {
-                    throw new IllegalStateException("Missing v2 position evidence for " + source.id());
-                }
-                evidence.add(Document.parse(claim.toString()));
+                evidence.add(match.evidence().get(index.asInt()));
             }
             metadata.append("evidence", evidence);
             if (source.positionEnrichment() != null) metadata.append("previousEnrichment", source.positionEnrichment());

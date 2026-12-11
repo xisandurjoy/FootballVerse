@@ -3,6 +3,7 @@ package com.footballverse.service;
 import com.footballverse.model.CatalogData.*;
 import java.util.*;
 import java.util.function.Function;
+import java.util.random.RandomGenerator;
 import java.util.stream.Collectors;
 
 public final class HistoricalCatalog {
@@ -15,6 +16,8 @@ public final class HistoricalCatalog {
     private final Map<Competition, Map<Position, List<String>>> eligibleIds = new EnumMap<>(Competition.class);
     private final Map<SquadKey, List<Squad>> byTeam;
     private final Map<SquadKey, List<Squad>> byEdition;
+    private final Map<String, Integer> teamOffsets;
+    private final Map<String, Integer> editionOffsets;
 
     public HistoricalCatalog(List<Player> players, List<Squad> squads, List<SeasonPlayer> records) {
         this.players = List.copyOf(players);
@@ -25,6 +28,8 @@ public final class HistoricalCatalog {
         byCompetition = grouping(squads, Squad::competition);
         byTeam = grouping(squads, s -> new SquadKey(s.competition(), s.teamKey()));
         byEdition = grouping(squads, s -> new SquadKey(s.competition(), s.edition()));
+        teamOffsets = offsets(byTeam.values());
+        editionOffsets = offsets(byEdition.values());
         for (Competition competition : Competition.values()) {
             var positions = new EnumMap<Position, LinkedHashSet<String>>(Position.class);
             records.stream().filter(p -> p.competition() == competition && p.eligible()).forEach(p ->
@@ -39,10 +44,19 @@ public final class HistoricalCatalog {
         return rows.stream().collect(Collectors.groupingBy(key, Collectors.toUnmodifiableList()));
     }
 
+    private static Map<String, Integer> offsets(Collection<List<Squad>> groups) {
+        var offsets = new HashMap<String, Integer>();
+        for (var group : groups) {
+            for (int index = 0; index < group.size(); index++) offsets.put(group.get(index).id(), index);
+        }
+        return Map.copyOf(offsets);
+    }
+
     private record SquadKey(Competition competition, String key) {}
 
     public List<Player> players() { return players; }
     public List<SeasonPlayer> records() { return records; }
+    public SeasonPlayer seasonRecord(String recordId) { return byRecord.get(recordId); }
     public Set<Position> seasonPositions(String recordId, Competition competition) {
         var record = byRecord.get(recordId);
         return record != null && record.competition() == competition ? record.positions() : Set.of();
@@ -59,9 +73,18 @@ public final class HistoricalCatalog {
     public List<SeasonPlayer> roster(String id) { return id == null ? List.of() : bySquad.getOrDefault(id, List.of()); }
     public List<Squad> squads(Competition competition) { return byCompetition.getOrDefault(competition, List.of()); }
     public Map<Position, List<String>> eligibleIds(Competition competition) { return eligibleIds.get(competition); }
-    public List<Squad> alternatives(Squad squad, boolean changeTeam) {
+    private List<Squad> group(Squad squad, boolean changeTeam) {
         var key = new SquadKey(squad.competition(), changeTeam ? squad.edition() : squad.teamKey());
-        return (changeTeam ? byEdition : byTeam).getOrDefault(key, List.of()).stream()
-                .filter(candidate -> !candidate.id().equals(squad.id())).toList();
+        return (changeTeam ? byEdition : byTeam).getOrDefault(key, List.of());
+    }
+    public boolean hasAlternative(Squad squad, boolean changeTeam) {
+        return group(squad, changeTeam).size() > 1;
+    }
+    public Squad randomAlternative(Squad squad, boolean changeTeam, RandomGenerator random) {
+        var group = group(squad, changeTeam);
+        if (group.size() <= 1) return null;
+        int index = random.nextInt(group.size() - 1);
+        int current = (changeTeam ? editionOffsets : teamOffsets).get(squad.id());
+        return group.get(index >= current ? index + 1 : index);
     }
 }

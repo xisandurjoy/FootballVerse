@@ -23,6 +23,7 @@ public class DraftEngine {
     public record Draw(String team, String teamCode, String edition, List<Card> players) {}
     public record DiceView(int turn, String activeId, long deadline, int skips, boolean locked,
                            boolean picksOpen, boolean anotherTeam, boolean anotherEdition, boolean emergency, Draw draw) {}
+    public record DraftView(DiceView dice, Map<String, List<Integer>> rearrangements, String availabilityError) {}
 
     private final HistoricalCatalog catalog;
     private final PortraitCatalog portraits;
@@ -61,8 +62,11 @@ public class DraftEngine {
     }
 
     public String recoveryMessage(Room room) {
-        var context = context(room);
-        if (availability.canFill(room.competition(), context.needs, context.picked)) return null;
+        return recoveryMessage(room, context(room));
+    }
+
+    private String recoveryMessage(Room room, PickContext context) {
+        if (context.eligibility.canFill(context.remaining, null)) return null;
         var missing = availability.shortages(room.competition(), context.needs, context.picked);
         String detail = missing.isEmpty() ? "Remaining positions share too few distinct players." : String.join("; ", missing) + ".";
         return "Dataset availability: " + detail + " The host can return the room to the lobby and change formations.";
@@ -84,22 +88,22 @@ public class DraftEngine {
                 if (current == null || turn.locked() || timedOut || turn.skips() == 0) {
                     throw GameError.conflict("Normal skips are closed for this turn.");
                 }
-                Squad squad = choose(catalog.alternatives(current, action == Dice.TEAM));
+                Squad squad = catalog.randomAlternative(current, action == Dice.TEAM, random);
+                if (squad == null) throw GameError.conflict("No alternative historical squad is available.");
                 int remaining = turn.skips() - 1;
                 yield new Turn(turn.number(), turn.deadline(), squad.id(), remaining, remaining == 0);
             }
             case EMERGENCY -> {
                 if (current == null) throw GameError.conflict("Roll the initial dice first.");
                 var context = context(room);
-                if (catalog.roster(current.id()).stream().anyMatch(p -> !context.slots(p).isEmpty())) {
+                if (catalog.roster(current.id()).stream().anyMatch(context::selectable)) {
                     throw GameError.conflict("The current squad already contains a selectable footballer.");
                 }
-                String unavailable = recoveryMessage(room);
+                String unavailable = recoveryMessage(room, context);
                 if (unavailable != null) throw GameError.conflict(unavailable);
                 var playable = catalog.squads(room.competition()).stream()
                         .filter(s -> !s.id().equals(current.id()))
-                        .filter(s -> catalog.roster(s.id()).stream().anyMatch(p -> !context.slots(p).isEmpty()))
-                        .toList();
+                        .filter(s -> catalog.roster(s.id()).stream().anyMatch(context::selectable)).toList();
                 Squad squad = choose(playable);
                 yield new Turn(turn.number(), turn.deadline(), squad.id(), timedOut ? 0 : turn.skips(),
                         turn.locked() || timedOut);
@@ -117,8 +121,10 @@ public class DraftEngine {
         if (!picksOpen(turn)) {
             throw GameError.conflict("Roll the dice before selecting a footballer.");
         }
-        var record = catalog.roster(turn.squadId()).stream().filter(p -> p.id().equals(recordId)).findFirst()
-                .orElseThrow(() -> GameError.invalid("That footballer is outside the drawn squad."));
+        var record = catalog.seasonRecord(recordId);
+        if (record == null || !record.squadId().equals(turn.squadId())) {
+            throw GameError.invalid("That footballer is outside the drawn squad.");
+        }
         if (!context(room).slots(record).contains(slotId)) {
             throw GameError.conflict("That footballer cannot occupy this slot. Check the current squad and available positions.");
         }
@@ -135,37 +141,46 @@ public class DraftEngine {
     }
 
     public Map<String, List<Integer>> rearrangements(Room room, Participant participant) {
+        return rearrangements(room, participant, context(room));
+    }
+
+    private Map<String, List<Integer>> rearrangements(Room room, Participant participant, PickContext context) {
         if (participant.picks().isEmpty()) return Map.of();
         var formation = Formations.ALL.get(participant.formation());
         var occupied = participant.picks().stream().collect(Collectors.toMap(Pick::slot, pick -> pick));
-        var context = context(room);
         var options = new HashMap<String, List<Integer>>();
         for (var pick : participant.picks()) {
             var positions = catalog.seasonPositions(pick.recordId(), room.competition());
             var source = formation.get(pick.slot()).position();
             var targets = formation.stream().filter(slot -> slot.id() != pick.slot() && positions.contains(slot.position()))
-                    .filter(slot -> {
-                        var other = occupied.get(slot.id());
-                        return other != null
-                                ? catalog.seasonPositions(other.recordId(), room.competition()).contains(source)
-                                : context.preservesMove(source, slot.position());
-                    }).map(Formations.Slot::id).toList();
+                    .filter(slot -> canMove(room.competition(), context, source, slot.position(), occupied.get(slot.id())))
+                    .map(Formations.Slot::id).toList();
             if (!targets.isEmpty()) options.put(pick.recordId(), targets);
         }
         return options;
     }
 
     public List<Pick> rearrange(Room room, Participant participant, String recordId, int targetSlot) {
-        if (!rearrangements(room, participant).getOrDefault(recordId, List.of()).contains(targetSlot)) {
+        var formation = Formations.ALL.get(participant.formation());
+        var source = participant.picks().stream().filter(pick -> pick.recordId().equals(recordId)).findFirst().orElse(null);
+        var target = targetSlot >= 0 && targetSlot < formation.size() ? formation.get(targetSlot) : null;
+        var other = participant.picks().stream().filter(pick -> pick.slot() == targetSlot).findFirst().orElse(null);
+        if (source == null || target == null || source.slot() == targetSlot
+                || !catalog.seasonPositions(recordId, room.competition()).contains(target.position())
+                || !canMove(room.competition(), other == null ? context(room) : null,
+                        formation.get(source.slot()).position(), target.position(), other)) {
             throw GameError.conflict("Those players cannot move to these positions. Choose a highlighted slot.");
         }
-        var formation = Formations.ALL.get(participant.formation());
-        var source = participant.picks().stream().filter(pick -> pick.recordId().equals(recordId)).findFirst().orElseThrow();
         return participant.picks().stream().map(pick -> {
-            if (pick.slot() == source.slot()) return move(pick, formation.get(targetSlot));
+            if (pick.slot() == source.slot()) return move(pick, target);
             if (pick.slot() == targetSlot) return move(pick, formation.get(source.slot()));
             return pick;
         }).toList();
+    }
+
+    private boolean canMove(Competition competition, PickContext context, Position from, Position to, Pick other) {
+        return other == null ? context.preservesMove(from, to)
+                : catalog.seasonPositions(other.recordId(), competition).contains(from);
     }
 
     private Pick move(Pick pick, Formations.Slot slot) {
@@ -173,6 +188,16 @@ public class DraftEngine {
     }
 
     public DiceView view(Room room, String memberId) {
+        return view(room, memberId, context(room));
+    }
+
+    public DraftView view(Room room, Participant participant) {
+        var context = context(room);
+        return new DraftView(view(room, participant.id(), context), rearrangements(room, participant, context),
+                recoveryMessage(room, context));
+    }
+
+    private DiceView view(Room room, String memberId, PickContext context) {
         var turn = room.turn();
         var current = catalog.squad(turn.squadId());
         String activeId = active(room).id();
@@ -185,15 +210,14 @@ public class DraftEngine {
         if (current != null) {
             List<Card> cards = List.of();
             if (activeViewer) {
-                var context = context(room);
                 cards = catalog.roster(current.id()).stream().map(context::card).toList();
                 emergency = cards.stream().noneMatch(card -> card.status() == CardStatus.AVAILABLE);
             }
             draw = new Draw(current.team(), current.teamCode(), current.edition(), cards);
         }
         return new DiceView(turn.number(), activeId, turn.deadline(), !activeViewer || expired ? 0 : turn.skips(),
-                locked, activeViewer && picksOpen(turn), skipsOpen && !catalog.alternatives(current, true).isEmpty(),
-                skipsOpen && !catalog.alternatives(current, false).isEmpty(), emergency, draw);
+                locked, activeViewer && picksOpen(turn), skipsOpen && catalog.hasAlternative(current, true),
+                skipsOpen && catalog.hasAlternative(current, false), emergency, draw);
     }
 
     private boolean picksOpen(Turn turn) {
@@ -216,41 +240,56 @@ public class DraftEngine {
     }
 
     private final class PickContext {
-        final Competition competition;
         final Set<String> picked;
         final List<Formations.Slot> open;
         final List<Position> needs;
+        final int[] remaining;
+        final Availability.Prepared eligibility;
         final Map<String, Map<Position, Boolean>> safe = new HashMap<>();
+        final Map<Position, Map<Position, Boolean>> safeMoves = new EnumMap<>(Position.class);
 
         PickContext(Competition competition, Set<String> picked, List<Formations.Slot> open, List<Position> needs) {
-            this.competition = competition;
             this.picked = picked;
             this.open = open;
             this.needs = needs;
+            remaining = Availability.counts(needs);
+            eligibility = availability.prepare(competition, picked);
         }
 
         List<Integer> slots(SeasonPlayer player) {
             if (!player.eligible() || picked.contains(player.playerId())) return List.of();
             return open.stream().filter(s -> player.positions().contains(s.position()))
-                    .filter(s -> safe.computeIfAbsent(player.playerId(), unused -> new EnumMap<>(Position.class))
-                            .computeIfAbsent(s.position(), position -> preservesDraft(player.playerId(), position)))
+                    .filter(s -> safePick(player.playerId(), s.position()))
                     .map(Formations.Slot::id).toList();
         }
 
+        private boolean selectable(SeasonPlayer player) {
+            return player.eligible() && !picked.contains(player.playerId()) && open.stream()
+                    .anyMatch(slot -> player.positions().contains(slot.position()) && safePick(player.playerId(), slot.position()));
+        }
+
+        private boolean safePick(String playerId, Position position) {
+            return safe.computeIfAbsent(playerId, unused -> new EnumMap<>(Position.class))
+                    .computeIfAbsent(position, target -> preservesDraft(playerId, target));
+        }
+
         private boolean preservesDraft(String playerId, Position position) {
-            var remaining = new ArrayList<>(needs);
-            remaining.remove(position);
-            var used = new HashSet<>(picked);
-            used.add(playerId);
-            return availability.canFill(competition, remaining, used);
+            remaining[position.ordinal()]--;
+            boolean possible = eligibility.canFill(remaining, playerId);
+            remaining[position.ordinal()]++;
+            return possible;
         }
 
         private boolean preservesMove(Position from, Position to) {
             if (from == to) return true;
-            var remaining = new ArrayList<>(needs);
-            remaining.remove(to);
-            remaining.add(from);
-            return availability.canFill(competition, remaining, picked);
+            return safeMoves.computeIfAbsent(from, unused -> new EnumMap<>(Position.class)).computeIfAbsent(to, target -> {
+                remaining[target.ordinal()]--;
+                remaining[from.ordinal()]++;
+                boolean possible = eligibility.canFill(remaining, null);
+                remaining[from.ordinal()]--;
+                remaining[target.ordinal()]++;
+                return possible;
+            });
         }
 
         Card card(SeasonPlayer player) {
