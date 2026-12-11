@@ -22,6 +22,9 @@ class FootballVerseApplicationTests {
             var health = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/healthz"))
                     .GET().build(), HttpResponse.BodyHandlers.discarding());
             assertEquals(200, health.statusCode());
+            var privateRoom = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/room/TEST2345"))
+                    .GET().build(), HttpResponse.BodyHandlers.discarding());
+            assertEquals("noindex, nofollow", privateRoom.headers().firstValue("X-Robots-Tag").orElseThrow());
             var options = tools.jackson.databind.json.JsonMapper.builder().build().readTree(response.body());
             assertTrue(options.path("availability").path("WORLD_CUP").path("2").asBoolean());
             assertTrue(options.path("availability").path("UCL").path("2").asBoolean());

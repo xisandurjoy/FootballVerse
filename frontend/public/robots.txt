@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://footballverse-dxr0.onrender.com/sitemap.xml
