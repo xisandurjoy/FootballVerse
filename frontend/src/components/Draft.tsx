@@ -33,10 +33,15 @@ export function Draft({ room, options, act, busy, offset, refresh }: {
   const upNext = !yourTurn && nextTurn < room.participants.length * 11
     && room.participants[nextTurn % room.participants.length]?.id === room.you
   const canPick = yourTurn && dice.picksOpen && !busy
-  const [selection, setSelection] = useState<{ revision: number; card: Card }>()
+  const [selection, setSelection] = useState<{ turn: number; id: string }>()
+  const [movingId, setMovingId] = useState<string>()
   const [clock, setClock] = useState(Date.now())
   const remaining = Math.max(0, Math.ceil((dice.deadline - clock - offset) / 1000))
-  const current = selection?.revision === room.revision ? selection.card : undefined
+  const current = yourTurn && selection?.turn === dice.turn
+    ? dice.draw?.players.find(card => card.id === selection.id && card.status === 'AVAILABLE')
+    : undefined
+  const moving = me.picks.find(player => player.recordId === movingId)
+  const destinations = moving ? me.rearrangements[moving.recordId] ?? [] : []
   const slots = options.formations[me.formation!]
   const labels = competition[room.competition]
 
@@ -49,10 +54,22 @@ export function Draft({ room, options, act, busy, offset, refresh }: {
   }, [dice.deadline, offset, refresh])
 
   function roll(action: DiceAction) {
+    setSelection(undefined)
     void act('dice', { action })
   }
-  function pick(slot: number) {
-    if (canPick && current?.slots.includes(slot)) void act('pick', { recordId: current.id, slot })
+  async function selectSlot(slot: number) {
+    if (busy) return
+    if (moving && destinations.includes(slot)) {
+      if (await act('rearrange', { recordId: moving.recordId, slot })) setMovingId(undefined)
+      return
+    }
+    const player = me.picks.find(pick => pick.slot === slot)
+    if (player) {
+      setSelection(undefined)
+      setMovingId(movingId === player.recordId ? undefined : player.recordId)
+    } else if (canPick && current?.slots.includes(slot)) {
+      void act('pick', { recordId: current.id, slot })
+    }
   }
 
   return <main className="content-width draft-page">
@@ -100,7 +117,10 @@ export function Draft({ room, options, act, busy, offset, refresh }: {
           {dice.draw.players.map(card => <button key={card.id} type="button"
             disabled={!canPick || card.status !== 'AVAILABLE'}
             className={'player-card ' + ratingClass(card.rating) + (current?.id === card.id ? ' selected' : '')}
-            aria-pressed={current?.id === card.id} onClick={() => setSelection({ revision: room.revision, card })}>
+            aria-pressed={current?.id === card.id} onClick={() => {
+              setMovingId(undefined)
+              setSelection({ turn: dice.turn, id: card.id })
+            }}>
             <PlayerPortrait files={card.portraits} />
             <span className="player-summary"><strong>{card.name ?? 'Unresolved player'}</strong>
               <small>{card.number !== null && '#' + card.number + ' '}{card.positions.join('/') || 'Position unverified'}</small></span>
@@ -113,9 +133,13 @@ export function Draft({ room, options, act, busy, offset, refresh }: {
         <div className="panel-heading"><h2><Shirt size={20} /> Your pitch</h2>
           <span>{me.formation}</span>
         </div>
-        <Pitch slots={slots} picks={me.picks} highlighted={canPick ? current?.slots : []} onSlot={pick} />
+        <Pitch slots={slots} picks={me.picks} highlighted={busy ? [] : moving ? destinations : canPick ? current?.slots : []}
+          onSlot={selectSlot} rearrange={!busy} selectedSlot={moving?.slot} />
         <p className="pitch-hint" aria-live="polite">
-          {current ? 'Place ' + current.name + ' in a highlighted position.' : !yourTurn ? 'Watch the draft as players build their lineups.'
+          {moving ? (destinations.length ? 'Choose a highlighted slot to move or swap ' + moving.name + '.'
+            : 'No compatible moves or swaps for ' + moving.name + '.')
+            : current ? 'Place ' + current.name + ' in a highlighted position.'
+            : !yourTurn ? 'Select a player on your pitch to move or swap positions.'
             : !dice.draw ? 'Roll to draw a historical squad.'
             : dice.emergency ? 'No selectable players in this squad. Use emergency dice.' : 'Select a player, then choose a position on the pitch.'}
         </p>

@@ -134,6 +134,44 @@ public class DraftEngine {
         }).toList();
     }
 
+    public Map<String, List<Integer>> rearrangements(Room room, Participant participant) {
+        if (participant.picks().isEmpty()) return Map.of();
+        var formation = Formations.ALL.get(participant.formation());
+        var occupied = participant.picks().stream().collect(Collectors.toMap(Pick::slot, pick -> pick));
+        var context = context(room);
+        var options = new HashMap<String, List<Integer>>();
+        for (var pick : participant.picks()) {
+            var positions = catalog.seasonPositions(pick.recordId(), room.competition());
+            var source = formation.get(pick.slot()).position();
+            var targets = formation.stream().filter(slot -> slot.id() != pick.slot() && positions.contains(slot.position()))
+                    .filter(slot -> {
+                        var other = occupied.get(slot.id());
+                        return other != null
+                                ? catalog.seasonPositions(other.recordId(), room.competition()).contains(source)
+                                : context.preservesMove(source, slot.position());
+                    }).map(Formations.Slot::id).toList();
+            if (!targets.isEmpty()) options.put(pick.recordId(), targets);
+        }
+        return options;
+    }
+
+    public List<Pick> rearrange(Room room, Participant participant, String recordId, int targetSlot) {
+        if (!rearrangements(room, participant).getOrDefault(recordId, List.of()).contains(targetSlot)) {
+            throw GameError.conflict("Those players cannot move to these positions. Choose a highlighted slot.");
+        }
+        var formation = Formations.ALL.get(participant.formation());
+        var source = participant.picks().stream().filter(pick -> pick.recordId().equals(recordId)).findFirst().orElseThrow();
+        return participant.picks().stream().map(pick -> {
+            if (pick.slot() == source.slot()) return move(pick, formation.get(targetSlot));
+            if (pick.slot() == targetSlot) return move(pick, formation.get(source.slot()));
+            return pick;
+        }).toList();
+    }
+
+    private Pick move(Pick pick, Formations.Slot slot) {
+        return new Pick(pick.playerId(), pick.recordId(), pick.name(), pick.number(), pick.rating(), slot.id(), slot.position());
+    }
+
     public DiceView view(Room room, String memberId) {
         var turn = room.turn();
         var current = catalog.squad(turn.squadId());
@@ -205,6 +243,14 @@ public class DraftEngine {
             var used = new HashSet<>(picked);
             used.add(playerId);
             return availability.canFill(competition, remaining, used);
+        }
+
+        private boolean preservesMove(Position from, Position to) {
+            if (from == to) return true;
+            var remaining = new ArrayList<>(needs);
+            remaining.remove(to);
+            remaining.add(from);
+            return availability.canFill(competition, remaining, picked);
         }
 
         Card card(SeasonPlayer player) {

@@ -12,8 +12,9 @@ const heroNames: Record<number, { number: number; name: string }> = {
   4: { number: 6, name: 'DM' }, 10: { number: 1, name: 'GK' },
 }
 
-export function Pitch({ slots, picks = [], highlighted = [], onSlot, preview = false }: {
+export function Pitch({ slots, picks = [], highlighted = [], onSlot, preview = false, rearrange = false, selectedSlot }: {
   slots: Slot[]; picks?: Pick[]; highlighted?: number[]; onSlot?: (slot: number) => void; preview?: boolean
+  rearrange?: boolean; selectedSlot?: number
 }) {
   return <div className={'pitch' + (preview ? ' pitch-preview' : '')} aria-label={preview ? 'Example 4-3-3 football pitch' : 'Formation pitch'}>
     <div className="pitch-markings" aria-hidden="true">
@@ -23,12 +24,16 @@ export function Pitch({ slots, picks = [], highlighted = [], onSlot, preview = f
     {slots.map(slot => {
       const pick = picks.find(player => player.slot === slot.id)
       const example = preview ? heroNames[slot.id] : undefined
-      const canPick = highlighted.includes(slot.id)
+      const target = highlighted.includes(slot.id)
+      const selected = selectedSlot === slot.id
       const title = pick ? pick.name : example?.name
       return <div className="pitch-position" key={slot.id} style={{ left: slot.x + '%', top: slot.y + '%' }}>
-        <button type="button" disabled={!canPick} onClick={() => onSlot?.(slot.id)}
-          aria-label={pick ? slot.position + ', ' + pick.name : 'Place player at ' + slot.position + ', slot ' + (slot.id + 1)}
-          className={'pitch-token' + (pick || example ? ' occupied' : '') + (canPick ? ' highlighted' : '') + (preview && slot.id === 1 ? ' illustrated' : '')}>
+        <button type="button" disabled={!target && !(rearrange && pick)} onClick={() => onSlot?.(slot.id)}
+          aria-pressed={rearrange && pick ? selected : undefined}
+          aria-label={pick ? (target ? 'Swap with ' : 'Select ') + pick.name + ', ' + slot.position
+            : 'Place player at ' + slot.position + ', slot ' + (slot.id + 1)}
+          className={'pitch-token' + (pick || example ? ' occupied' : '') + (target ? ' highlighted' : '')
+            + (selected ? ' chosen' : '') + (preview && slot.id === 1 ? ' illustrated' : '')}>
           {pick?.number ?? example?.number ?? slot.position}
         </button>
         {title && <span className={'pitch-name ' + (pick ? ratingClass(pick.rating) : '')}>{title}</span>}

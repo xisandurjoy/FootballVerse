@@ -403,6 +403,68 @@ class GameFlowTests {
     }
 
     @ParameterizedTest
+    @CsvSource({"WORLD_CUP", "UCL"})
+    void rearrangesOwnSeasonPicksDuringEitherTurnAndRefreshesEligibility(Competition competition) {
+        setUp(competition);
+        var guests = started(2, competition);
+        var host = guests.getFirst();
+        var away = guests.getLast();
+        var before = store.find(host.code()).orElseThrow();
+        var flexible = new Pick("multi", "A70-multi", "Flexible", 9, 82, 0, Position.LW);
+        var opponentTurn = new Turn(1, before.turn().deadline(), "A70", 2, false);
+        var seeded = before.update(Phase.DRAFT, List.of(before.participants().getFirst().picked(flexible),
+                before.participants().getLast()), opponentTurn, null);
+        assertTrue(store.replace(before, seeded));
+
+        var hostView = view(host);
+        assertEquals(List.of(2), hostView.participants().getFirst().rearrangements().get(flexible.recordId()));
+        assertTrue(view(away).participants().getFirst().rearrangements().isEmpty());
+        assertThrows(GameError.class, () -> service.rearrange(away.code(), away.token(),
+                new Rearrange(flexible.recordId(), 2, seeded.revision())));
+        assertThrows(GameError.class, () -> service.rearrange(host.code(), host.token(),
+                new Rearrange(flexible.recordId(), 10, seeded.revision())));
+        var moved = service.rearrange(host.code(), host.token(), new Rearrange(flexible.recordId(), 2, seeded.revision()));
+        var expected = new Pick("multi", "A70-multi", "Flexible", 9, 82, 2, Position.RW);
+        assertEquals(opponentTurn, moved.turn());
+        assertEquals(List.of(expected), moved.participants().getFirst().picks());
+        assertEquals(List.of(expected), view(service.join(host.code(), host.token())).participants().getFirst().picks());
+        assertThrows(GameError.class, () -> service.rearrange(host.code(), host.token(),
+                new Rearrange(flexible.recordId(), 0, seeded.revision())));
+
+        var hostTurn = new Turn(2, opponentTurn.deadline(), "A70", 1, false);
+        var following = moved.update(Phase.DRAFT, moved.participants(), hostTurn, null);
+        assertTrue(store.replace(moved, following));
+        assertEquals(CardStatus.NO_OPEN_SLOT, statusOf(view(host), "A70-RW-0"));
+        var movedBack = service.rearrange(host.code(), host.token(), new Rearrange(flexible.recordId(), 0, following.revision()));
+        assertEquals(hostTurn, movedBack.turn());
+        assertEquals(CardStatus.AVAILABLE, statusOf(view(host), "A70-RW-0"));
+        assertEquals(CardStatus.NO_OPEN_SLOT, statusOf(view(host), "A70-LW-0"));
+        assertEquals(CardStatus.PICKED, statusOf(view(host), flexible.recordId()));
+
+        var oneWay = new Pick("LW-0", "A70-LW-0", "Left only", 7, 78, 0, Position.LW);
+        var first = movedBack.participants().getFirst();
+        var incompatible = movedBack.update(Phase.DRAFT,
+                List.of(first.withPicks(List.of(expected, oneWay)), movedBack.participants().getLast()), hostTurn, null);
+        assertTrue(store.replace(movedBack, incompatible));
+        assertThrows(GameError.class, () -> service.rearrange(host.code(), host.token(),
+                new Rearrange(expected.recordId(), 0, incompatible.revision())));
+
+        var other = new Pick("multi-swap", "A70-multi-swap", "Second flexible", 7, 78, 0, Position.LW);
+        var compatible = incompatible.update(Phase.DRAFT,
+                List.of(first.withPicks(List.of(expected, other)), incompatible.participants().getLast()), hostTurn, null);
+        assertTrue(store.replace(incompatible, compatible));
+        var swapped = service.rearrange(host.code(), host.token(), new Rearrange(expected.recordId(), 0, compatible.revision()));
+        assertEquals(hostTurn, swapped.turn());
+        assertEquals(List.of(flexible, new Pick("multi-swap", "A70-multi-swap", "Second flexible", 7, 78, 2, Position.RW)),
+                swapped.participants().getFirst().picks());
+        assertTrue(view(away).participants().getFirst().picks().isEmpty());
+    }
+
+    private CardStatus statusOf(View state, String recordId) {
+        return state.dice().draw().players().stream().filter(card -> card.id().equals(recordId)).findFirst().orElseThrow().status();
+    }
+
+    @ParameterizedTest
     @ValueSource(ints = {2, 4})
     void leavesCompletedRoomsAndJoinsRematchesWithoutChangingResults(int capacity) throws Exception {
         var guests = started(capacity);
@@ -412,6 +474,9 @@ class GameFlowTests {
         assertThrows(GameError.class, () -> service.leaveCompleted(host.code(), host.token()));
         completeDraft(guests, ids);
         var original = view(host);
+        var completedPick = original.participants().getFirst().picks().getFirst();
+        assertThrows(GameError.class, () -> service.rearrange(host.code(), host.token(),
+                new Rearrange(completedPick.recordId(), 0, original.revision())));
         assertThrows(GameError.class, () -> service.rematch(guest.code(), guest.token()));
 
         Guest rematch;
@@ -514,6 +579,7 @@ class GameFlowTests {
                 for (int i = 0; i < count; i++) players.add(player(squad, position + "-" + i, Set.of(position)));
             }
             players.add(player(squad, "multi", Set.of(Position.LW, Position.RW)));
+            players.add(player(squad, "multi-swap", Set.of(Position.LW, Position.RW)));
         }
         return new HistoricalCatalog(List.of(), squads, players);
     }

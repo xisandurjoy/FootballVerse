@@ -99,6 +99,13 @@ public class RoomController {
         return draftResponse(rooms.pick(code, guest, data), guest, snapshot);
     }
 
+    @PostMapping("/{code}/rearrange")
+    public ResponseEntity<View> rearrange(@PathVariable String code, @RequestHeader(HttpHeaders.AUTHORIZATION) String header,
+                                          @Valid @RequestBody Rearrange data) {
+        String guest = token(header);
+        return draftResponse(rooms.rearrange(code, guest, data), guest, true);
+    }
+
     private ResponseEntity<View> draftResponse(Room room, String token, boolean snapshot) {
         if (!snapshot) return ResponseEntity.noContent().build();
         return ResponseEntity.ok(rooms.view(room, token, memberId -> presence.connected(room.code(), memberId)));

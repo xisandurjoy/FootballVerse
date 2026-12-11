@@ -118,7 +118,8 @@ public class RoomService {
             var picks = !ownTeam ? List.<Pick>of() : room.phase() == Phase.DRAFT ? draft.refreshRatings(p.picks()) : p.picks();
             return new Member(p.id(), p.name(), showSettings ? p.formation() : null, showSettings ? p.style() : null,
                     p.configured(), p.ready(), host.equals(p.id()), !room.departed().contains(p.id()) && connected.test(p.id()),
-                    p.picks().size(), picks, ownTeam ? TeamRatings.from(picks) : null);
+                    p.picks().size(), picks, ownTeam ? TeamRatings.from(picks) : null,
+                    ownTeam && room.phase() == Phase.DRAFT ? draft.rearrangements(room, p) : Map.of());
         }).toList();
         boolean filled = room.phase() == Phase.LOBBY && room.participants().size() == room.capacity();
         String availabilityError = room.phase() == Phase.DRAFT ? draft.recoveryMessage(room)
@@ -238,6 +239,15 @@ public class RoomService {
                 return room.update(Phase.RESULTS, teams, null, Tournament.play(teams, new MatchEngine(random)));
             }
             return room.update(Phase.DRAFT, next, draft.start(room.turn().number() + 1, room.seconds()), null);
+        });
+    }
+
+    public Room rearrange(String code, String token, Rearrange data) {
+        return mutate(code, token, data.revision(), (room, me) -> {
+            if (room.phase() != Phase.DRAFT) throw GameError.conflict("Positions can only be rearranged during the draft.");
+            var next = new ArrayList<>(room.participants());
+            next.set(next.indexOf(me), me.withPicks(draft.rearrange(room, me, data.recordId(), data.slot())));
+            return room.update(Phase.DRAFT, next, room.turn(), null);
         });
     }
 

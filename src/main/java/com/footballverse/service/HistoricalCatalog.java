@@ -43,6 +43,10 @@ public final class HistoricalCatalog {
 
     public List<Player> players() { return players; }
     public List<SeasonPlayer> records() { return records; }
+    public Set<Position> seasonPositions(String recordId, Competition competition) {
+        var record = byRecord.get(recordId);
+        return record != null && record.competition() == competition ? record.positions() : Set.of();
+    }
     public int seasonRating(String recordId, int savedRating) {
         var current = byRecord.get(recordId);
         return current == null ? savedRating : current.rating();

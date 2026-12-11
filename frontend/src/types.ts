@@ -13,6 +13,7 @@ export type Member = {
   id: string; name: string; formation: string | null; style: Style | null; ready: boolean
   host: boolean; configured: boolean; connected: boolean; pickCount: number; picks: Pick[]
   ratings: { overall: number | null; attack: number | null; defense: number | null } | null
+  rearrangements: Record<string, number[]>
 }
 export type Card = {
   id: string; name: string | null; number: number | null; rating: number; positions: string[]; portraits: string[]

@@ -22,8 +22,11 @@ public final class RoomDtos {
     public record Roll(@NotNull Dice action, @NotNull @PositiveOrZero Long revision) {}
     public record Confirm(@NotBlank @Size(max = 100) String recordId, @Min(0) @Max(10) int slot,
                           @NotNull @PositiveOrZero Long revision) {}
+    public record Rearrange(@NotBlank @Size(max = 100) String recordId, @NotNull @Min(0) @Max(10) Integer slot,
+                            @NotNull @PositiveOrZero Long revision) {}
     public record Member(String id, String name, String formation, Style style, boolean configured, boolean ready, boolean host,
-                         boolean connected, int pickCount, List<Pick> picks, TeamRatings ratings) {}
+                         boolean connected, int pickCount, List<Pick> picks, TeamRatings ratings,
+                         Map<String, List<Integer>> rearrangements) {}
     public record View(String code, long revision, long serverTime, String you, Competition competition,
                        Format format, int capacity, int seconds, Phase phase, List<Member> participants,
                        boolean canStart, String availabilityError, DiceView dice, Result result, String rematchCode) {}

@@ -81,6 +81,7 @@ svg { flex: none; }
 .pitch-token.occupied, .pitch-token.highlighted { border: 2px solid var(--paper); background: var(--paper); color: var(--ink); box-shadow: 2px 2px var(--ink); }
 .pitch-token.highlighted, .pitch-token.illustrated { background: var(--red); color: #fff; }
 .pitch-token.highlighted:hover { background: var(--red-ink); transform: scale(1.07); }
+.pitch-token.chosen { outline: 3px solid var(--gold-accent); outline-offset: 2px; }
 .pitch-name { max-width: 100%; width: max-content; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-size: clamp(9px, 1vw, 12px); font-weight: 700; color: var(--ink); background: var(--paper); margin-top: 4px; padding: 1px 4px; border-radius: 2px; }
 .mode-strip { min-height: 54px; border-block: 1px solid var(--line); display: flex; gap: 16px 34px; align-items: center; flex-wrap: wrap; padding: 12px 0; }
 .mode-strip span { display: inline-flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 700; }
