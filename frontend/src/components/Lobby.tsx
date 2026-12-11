@@ -69,7 +69,7 @@ function TeamSettings({ member, options, act, busy }: { member: Member; options:
           disabled={busy || !member.configured || (!member.ready && dirty)}
           onClick={() => void act('ready', { ready: !member.ready }, 'PUT')}><Check size={18} /> {member.ready ? 'Become unready' : 'Ready'}</button>
       </form>
-      <Pitch slots={options.formations[formation]} />
+      <Pitch slots={options.formations[formation]} playingStyle={style} />
     </div>
   </section>
 }

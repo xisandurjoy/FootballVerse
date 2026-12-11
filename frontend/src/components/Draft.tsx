@@ -1,27 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { CircleAlert, Clock3, Dices, RotateCcw, UserRound } from 'lucide-react'
+import { CircleAlert, Clock3, Dices, RotateCcw } from 'lucide-react'
 import type { Card, Dice, DiceAction, Options, Room } from '../types'
 import { competition, ratingClass, styleLabel } from '../types'
 import type { RoomAction } from '../hooks/useRoom'
-import { Pitch } from './Pitch'
+import { Pitch, PlayerPortrait } from './Pitch'
 import { ErrorLine } from './Shell'
 
 const cardStatus: Record<Card['status'], string> = {
   AVAILABLE: 'Eligible', PICKED: 'Picked', NO_OPEN_SLOT: 'No open slot', UNVERIFIED: 'Unverified', NEEDED_ELSEWHERE: 'Needed elsewhere',
 }
 const midfieldPositions = new Set(['AM', 'CM', 'DM', 'LM', 'RM'])
-
-function PlayerPortrait({ files }: { files: string[] }) {
-  const [failed, setFailed] = useState<string[]>([])
-  const file = files.find(candidate => !failed.includes(candidate))
-  return <span className="player-portrait" aria-hidden="true">
-    {file
-      ? <img key={file} src={file.startsWith('https://') ? file : import.meta.env.BASE_URL + 'portraits/' + file}
-          alt="" width={48} height={48} loading="lazy" decoding="async" referrerPolicy="no-referrer"
-          onError={() => setFailed(previous => [...previous, file])} />
-      : <UserRound size={26} fill="currentColor" strokeWidth={1.5} />}
-  </span>
-}
 
 function revealPitch(card: HTMLButtonElement) {
   const draft = card.closest('.draft-grid')
@@ -141,7 +129,13 @@ export function Draft({ room, options, act, busy, offset, refresh }: {
           <div><dt><abbr title="Midfield">MID</abbr></dt><dd>{midfieldRating}</dd></div>
           <div><dt><abbr title="Defense">DEF</abbr></dt><dd>{me.ratings?.defense ?? '—'}</dd></div>
         </dl>
-        <Pitch slots={slots} picks={me.picks} highlighted={busy ? [] : moving ? destinations : canPick ? current?.slots : []}
+        <Pitch slots={slots} picks={me.picks} playingStyle={me.style ?? 'BALANCED'} portraits={room.yourPortraits}
+          selection={moving ? {
+            name: moving.name, positions: moving.position, rating: moving.rating, portraits: room.yourPortraits?.[moving.playerId] ?? [],
+          } : current ? {
+            name: current.name ?? 'Unresolved player', positions: current.positions.join(' / '), rating: current.rating, portraits: current.portraits,
+          } : undefined}
+          highlighted={busy ? [] : moving ? destinations : canPick ? current?.slots : []}
           onSlot={selectSlot} rearrange={!busy} selectedSlot={moving?.slot} />
         <p className="pitch-hint" aria-live="polite">
           {moving ? (destinations.length ? 'Choose a highlighted slot to move or swap ' + moving.name + '.'

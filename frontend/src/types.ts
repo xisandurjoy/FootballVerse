@@ -9,6 +9,7 @@ export type Options = {
 }
 export type Guest = { code: string; token: string }
 export type Pick = { playerId: string; recordId: string; name: string; number: number | null; rating: number; slot: number; position: string }
+export type Portraits = Record<string, string[]>
 export type TeamRatings = { overall: number | null; attack: number | null; defense: number | null }
 export type Member = {
   id: string; name: string; formation: string | null; style: Style | null; ready: boolean
@@ -39,6 +40,7 @@ export type Room = {
   format: Format; capacity: number; seconds: number; phase: 'LOBBY' | 'DRAFT' | 'RESULTS'
   participants: Member[]; canStart: boolean; availabilityError: string | null
   dice: Dice | null; result: Result | null; rematchCode: string | null
+  yourPortraits?: Portraits
 }
 export const competition = {
   WORLD_CUP: { name: 'Nation', subtitle: 'FIFA World Cup', team: 'Nation', edition: 'World Cup' },

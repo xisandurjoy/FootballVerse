@@ -132,6 +132,15 @@ public class DraftEngine {
         return new Pick(record.playerId(), record.id(), record.name(), record.number(), record.rating(), slotId, position);
     }
 
+    public Map<String, List<String>> pickPortraits(List<Pick> picks) {
+        var images = new HashMap<String, List<String>>();
+        for (var pick : picks) {
+            var sources = portraits.images(pick.playerId());
+            if (!sources.isEmpty()) images.put(pick.playerId(), sources);
+        }
+        return images;
+    }
+
     public List<Pick> refreshRatings(List<Pick> picks) {
         return picks.stream().map(pick -> {
             var rating = catalog.seasonRating(pick.recordId(), pick.rating());

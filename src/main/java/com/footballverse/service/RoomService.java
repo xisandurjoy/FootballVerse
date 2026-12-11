@@ -130,7 +130,8 @@ public class RoomService {
         return new View(room.code(), room.revision(), clock.millis(), memberId, room.competition(), room.format(),
                 room.capacity(), room.seconds(), room.phase(), members,
                 filled && availabilityError == null && room.participants().stream().allMatch(Participant::ready),
-                availabilityError, draftView == null ? null : draftView.dice(), room.result(), room.rematchCode());
+                availabilityError, draftView == null ? null : draftView.dice(), room.result(), room.rematchCode(),
+                draft.pickPortraits(viewer.picks()));
     }
 
     public void leaveCompleted(String code, String token) {

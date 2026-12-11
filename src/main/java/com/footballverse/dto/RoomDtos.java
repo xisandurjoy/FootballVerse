@@ -29,6 +29,7 @@ public final class RoomDtos {
                          Map<String, List<Integer>> rearrangements) {}
     public record View(String code, long revision, long serverTime, String you, Competition competition,
                        Format format, int capacity, int seconds, Phase phase, List<Member> participants,
-                       boolean canStart, String availabilityError, DiceView dice, Result result, String rematchCode) {}
+                       boolean canStart, String availabilityError, DiceView dice, Result result, String rematchCode,
+                       Map<String, List<String>> yourPortraits) {}
     public record Options(Map<String, List<Slot>> formations, Map<Competition, Map<Integer, Boolean>> availability) {}
 }

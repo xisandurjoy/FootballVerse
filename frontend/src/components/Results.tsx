@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { LogOut, RotateCcw, Trophy } from 'lucide-react'
-import type { Member, Result, Side } from '../types'
+import type { Member, Portraits, Result, Side, Slot } from '../types'
+import { Pitch } from './Pitch'
 import { ErrorLine } from './Shell'
 
 function MatchSide({ side }: { side: Side }) {
@@ -10,8 +11,9 @@ function MatchSide({ side }: { side: Side }) {
   </span>
 }
 
-export function Results({ result, members, host, rematchReady, pending, error, onLeave, onRematch }: {
+export function Results({ result, members, squad, host, rematchReady, pending, error, onLeave, onRematch }: {
   result: Result; members: Member[]; host: boolean; rematchReady: boolean; pending: boolean; error: string
+  squad?: { member: Member; slots: Slot[]; portraits?: Portraits }
   onLeave: () => void; onRematch: () => void
 }) {
   const [selected, setSelected] = useState({ round: result.rounds.length - 1, match: 0 })
@@ -47,6 +49,10 @@ export function Results({ result, members, host, rematchReady, pending, error, o
         <MatchSide side={match.home} /><MatchSide side={match.away} />
       </button>)}
     </section>)}</div>
+    {squad && <details className="final-squad panel">
+      <summary>Your final squad · {squad.member.formation}</summary>
+      <Pitch slots={squad.slots} picks={squad.member.picks} playingStyle={squad.member.style ?? 'BALANCED'} portraits={squad.portraits} />
+    </details>}
     <div className="results-actions">
       <ErrorLine>{error}</ErrorLine>
       <div>

@@ -63,11 +63,14 @@ function ActiveRoom({ code, token }: { code: string; token: string }) {
     }
   }
 
+  const me = room?.participants.find(member => member.id === room.you)
+  const slots = me?.formation ? options?.formations[me.formation] : undefined
   return <><Header connected={connected && !accessLost} />
     {error && <div className="content-width room-notice"><ErrorLine>{error}</ErrorLine></div>}
     {accessLost ? <main className="content-width entry-page"><h1>Room unavailable</h1><Link className="button button-outline" to="/join">Join a room</Link></main>
       : room?.phase === 'RESULTS' && room.result ? <Results result={room.result} members={room.participants}
-          host={room.participants.some(member => member.id === room.you && member.host)}
+          squad={me && slots ? { member: me, slots, portraits: room.yourPortraits } : undefined}
+          host={Boolean(me?.host)}
           rematchReady={Boolean(room.rematchCode)} pending={Boolean(resultAction)} error={resultError}
           onLeave={() => void actOnResult('leave')} onRematch={() => void actOnResult('rematch')} />
       : room && options && room.phase === 'LOBBY' ? <Lobby room={room} options={options} act={act} busy={busy} />
