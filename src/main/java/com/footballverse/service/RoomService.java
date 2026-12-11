@@ -118,9 +118,10 @@ public class RoomService {
             boolean ownTeam = memberId.equals(p.id());
             boolean showSettings = ownTeam || room.phase() == Phase.LOBBY;
             var picks = !ownTeam ? List.<Pick>of() : room.phase() == Phase.DRAFT ? draft.refreshRatings(p.picks()) : p.picks();
+            var ratings = room.phase() == Phase.RESULTS ? TeamRatings.from(p.picks()) : ownTeam ? TeamRatings.from(picks) : null;
             return new Member(p.id(), p.name(), showSettings ? p.formation() : null, showSettings ? p.style() : null,
                     p.configured(), p.ready(), host.equals(p.id()), !room.departed().contains(p.id()) && connected.test(p.id()),
-                    p.picks().size(), picks, ownTeam ? TeamRatings.from(picks) : null,
+                    p.picks().size(), picks, ratings,
                     ownTeam && draftView != null ? draftView.rearrangements() : Map.of());
         }).toList();
         boolean filled = room.phase() == Phase.LOBBY && room.participants().size() == room.capacity();

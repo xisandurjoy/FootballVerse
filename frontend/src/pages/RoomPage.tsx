@@ -66,7 +66,7 @@ function ActiveRoom({ code, token }: { code: string; token: string }) {
   return <><Header connected={connected && !accessLost} />
     {error && <div className="content-width room-notice"><ErrorLine>{error}</ErrorLine></div>}
     {accessLost ? <main className="content-width entry-page"><h1>Room unavailable</h1><Link className="button button-outline" to="/join">Join a room</Link></main>
-      : room?.phase === 'RESULTS' && room.result ? <Results result={room.result}
+      : room?.phase === 'RESULTS' && room.result ? <Results result={room.result} members={room.participants}
           host={room.participants.some(member => member.id === room.you && member.host)}
           rematchReady={Boolean(room.rematchCode)} pending={Boolean(resultAction)} error={resultError}
           onLeave={() => void actOnResult('leave')} onRematch={() => void actOnResult('rematch')} />

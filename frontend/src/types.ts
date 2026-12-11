@@ -9,10 +9,11 @@ export type Options = {
 }
 export type Guest = { code: string; token: string }
 export type Pick = { playerId: string; recordId: string; name: string; number: number | null; rating: number; slot: number; position: string }
+export type TeamRatings = { overall: number | null; attack: number | null; defense: number | null }
 export type Member = {
   id: string; name: string; formation: string | null; style: Style | null; ready: boolean
   host: boolean; configured: boolean; connected: boolean; pickCount: number; picks: Pick[]
-  ratings: { overall: number | null; attack: number | null; defense: number | null } | null
+  ratings: TeamRatings | null
   rearrangements: Record<string, number[]>
 }
 export type Card = {
@@ -40,8 +41,8 @@ export type Room = {
   dice: Dice | null; result: Result | null; rematchCode: string | null
 }
 export const competition = {
-  WORLD_CUP: { name: 'National Football', subtitle: 'FIFA World Cup', team: 'Nation', edition: 'World Cup' },
-  UCL: { name: 'Club Football', subtitle: 'European Cup / UEFA Champions League', team: 'Club', edition: 'Season' },
+  WORLD_CUP: { name: 'Nation', subtitle: 'FIFA World Cup', team: 'Nation', edition: 'World Cup' },
+  UCL: { name: 'Club', subtitle: 'European Cup / UEFA Champions League', team: 'Club', edition: 'Season' },
 }
 export const styleLabel = { ATTACKING: 'Attacking', DEFENSIVE: 'Defensive', BALANCED: 'Balanced' }
 const ratingThresholds = { gold: 90, green: 85, standard: 75 }

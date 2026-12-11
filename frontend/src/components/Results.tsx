@@ -1,26 +1,51 @@
+import { useState } from 'react'
 import { LogOut, RotateCcw, Trophy } from 'lucide-react'
-import type { Result, Side } from '../types'
+import type { Member, Result, Side } from '../types'
 import { ErrorLine } from './Shell'
 
 function MatchSide({ side }: { side: Side }) {
-  return <div className="match-side">
-    <div><span className={side.win ? 'win' : 'loss'} aria-label={side.win ? 'Win' : 'Loss'}>{side.win ? 'W' : 'L'}</span><strong>{side.name}</strong>
-      <b>{side.goals}{side.penalties !== null && <small> ({side.penalties})</small>}</b></div>
-    {side.scorers.length > 0 && <p>{side.scorers.map(s => s.name + (s.goals > 1 ? ' ×' + s.goals : '')).join(', ')}</p>}
-  </div>
+  return <span className="match-side">
+    <span className={side.win ? 'win' : 'loss'} aria-label={side.win ? 'Win' : 'Loss'}>{side.win ? 'W' : 'L'}</span>
+    <strong>{side.name}</strong><b>{side.goals}{side.penalties !== null && <small> ({side.penalties})</small>}</b>
+  </span>
 }
 
-export function Results({ result, host, rematchReady, pending, error, onLeave, onRematch }: {
-  result: Result; host: boolean; rematchReady: boolean; pending: boolean; error: string
+export function Results({ result, members, host, rematchReady, pending, error, onLeave, onRematch }: {
+  result: Result; members: Member[]; host: boolean; rematchReady: boolean; pending: boolean; error: string
   onLeave: () => void; onRematch: () => void
 }) {
+  const [selected, setSelected] = useState({ round: result.rounds.length - 1, match: 0 })
+  const round = result.rounds[selected.round]
+  const { home, away } = round.matches[selected.match]
   return <main className="content-width results-page">
-    <div className="champion"><Trophy size={48} strokeWidth={1.7} /><div><p className="eyebrow">CHAMPION</p><h1>{result.championName}</h1></div></div>
+    <div className="champion"><Trophy size={38} strokeWidth={1.6} /><div><p className="eyebrow">Tournament champion</p><h1>{result.championName}</h1></div></div>
+    <section className="scoreboard panel" aria-label={round.name + ' match result'}>
+      <div className="scoreboard-summary">
+        <p className="eyebrow">{round.name} · Full time</p>
+        <div className="scoreline" aria-label={home.name + ' ' + home.goals + ', ' + away.name + ' ' + away.goals}>
+          {home.goals}<span aria-hidden="true">–</span>{away.goals}
+        </div>
+        {home.penalties != null && away.penalties != null && <p>Penalties {home.penalties}–{away.penalties}</p>}
+      </div>
+      <div className="scoreboard-teams">{[home, away].map(side => {
+        const ratings = members.find(member => member.id === side.id)?.ratings
+        return <div className="scoreboard-team" key={side.id}>
+          <div className="scoreboard-name"><h2>{side.name}</h2>{side.win && <span>Winner</span>}</div>
+          {ratings && <p className="match-ratings">Team <b>{ratings.overall ?? '—'}</b> <span>ATT <b>{ratings.attack ?? '—'}</b></span> <span>DEF <b>{ratings.defense ?? '—'}</b></span></p>}
+          {side.scorers.length > 0 && <ul>{side.scorers.map(scorer => <li key={scorer.name}>{scorer.name}{scorer.goals > 1 ? ' ×' + scorer.goals : ''}</li>)}</ul>}
+        </div>
+      })}</div>
+    </section>
     <h2 id="tournament-bracket">Tournament bracket</h2>
-    <div className="bracket" role="region" aria-labelledby="tournament-bracket" tabIndex={0}>{result.rounds.map(round => <section className="bracket-round" key={round.name}>
-      <h3>{round.name}</h3>{round.matches.map(match => <article className="match panel" key={match.home.id + match.away.id}>
+    <div className="bracket" role="region" aria-labelledby="tournament-bracket" tabIndex={0}>{result.rounds.map((round, roundIndex) => <section className="bracket-round" key={round.name}>
+      <h3>{round.name}</h3>{round.matches.map((match, matchIndex) => <button type="button" className="match panel" key={match.home.id + match.away.id}
+        aria-pressed={selected.round === roundIndex && selected.match === matchIndex}
+        onClick={() => {
+          setSelected({ round: roundIndex, match: matchIndex })
+          document.querySelector('.scoreboard')?.scrollIntoView({ block: 'nearest' })
+        }}>
         <MatchSide side={match.home} /><MatchSide side={match.away} />
-      </article>)}
+      </button>)}
     </section>)}</div>
     <div className="results-actions">
       <ErrorLine>{error}</ErrorLine>

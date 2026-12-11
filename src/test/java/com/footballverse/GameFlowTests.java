@@ -351,6 +351,8 @@ class GameFlowTests {
         var results = view(guests.getFirst());
         assertEquals(Phase.RESULTS, results.phase());
         assertTrue(results.participants().stream().allMatch(p -> p.pickCount() == 11));
+        assertTrue(results.participants().stream().allMatch(p -> p.ratings() != null && p.ratings().overall() != null));
+        assertTrue(results.participants().stream().filter(p -> !p.id().equals(results.you())).allMatch(p -> p.picks().isEmpty()));
         assertEquals(capacity * 11L, store.find(results.code()).orElseThrow().participants().stream().flatMap(p -> p.picks().stream())
                 .map(Pick::playerId).distinct().count());
         var first = results.result().rounds().getFirst().matches();

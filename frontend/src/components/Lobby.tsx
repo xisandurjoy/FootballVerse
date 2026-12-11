@@ -11,18 +11,20 @@ export function Lobby({ room, options, act, busy }: { room: Room; options: Optio
   const me = room.participants.find(member => member.id === room.you)!
   const [copyStatus, setCopyStatus] = useState('')
   const invite = location.origin + '/room/' + room.code
-  async function copy() {
-    try { await navigator.clipboard.writeText(invite); setCopyStatus('Invite copied') }
-    catch { setCopyStatus('Select the invite link to copy it.') }
+  async function copy(value: string, status: string) {
+    try { await navigator.clipboard.writeText(value); setCopyStatus(status) }
+    catch { setCopyStatus('You can still select and copy the invite link.') }
   }
 
   return <main className="content-width room-page">
     <div className="room-heading"><div><p className="eyebrow"><span className="red-dot" /> PRIVATE ROOM</p><h1>Room lobby</h1></div>
-      <div className="invite"><span>INVITE CODE</span><strong>{room.code}</strong><button type="button" className="button button-small button-outline" onClick={() => void copy()}><Clipboard size={16} /> Copy invite</button></div>
+      <div className="invite"><span>INVITE CODE</span><strong>{room.code}</strong><button type="button" className="button button-small button-outline" onClick={() => void copy(room.code, 'Room code copied')}><Clipboard size={16} /> Copy code</button></div>
     </div>
     <div className="room-facts"><span>{competition[room.competition].subtitle}</span><span>{room.format === 'FINAL' ? 'Cup Final' : 'Knockout Tournament'}</span>
       <span>{room.participants.length}/{room.capacity} players</span><span>{room.seconds}s dice timer</span></div>
-    <label className="invite-link"><Link2 size={15} /><input onFocus={event => event.target.select()} readOnly aria-label="Invite link" value={invite} /><span role="status">{copyStatus}</span></label>
+    <div className="invite-link"><Link2 size={15} /><input onFocus={event => event.target.select()} readOnly aria-label="Invite link" value={invite} />
+      <button type="button" className="button button-small button-outline" onClick={() => void copy(invite, 'Invite link copied')}>Copy link</button>
+      <span role="status">{copyStatus}</span></div>
     <div className="lobby-grid">
       <TeamSettings key={[me.id, me.name, me.formation, me.style].join('|')} member={me} options={options} act={act} busy={busy} />
       <section className="panel lobby-members">
