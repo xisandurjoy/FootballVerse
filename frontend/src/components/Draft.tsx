@@ -51,13 +51,16 @@ export function Draft({ room, options, act, busy, offset, refresh }: {
     const draft = card.closest('.draft-grid')
     const pitch = draft?.querySelector<HTMLElement>('.pitch-panel')
     if (!pitch || getComputedStyle(pitch).order !== '-1') return
-    const controls = draft?.querySelector('.dice-controls')
-    const stickyHeight = controls && getComputedStyle(controls).position === 'sticky'
-      ? controls.getBoundingClientRect().height : 0
-    const bounds = pitch.getBoundingClientRect()
-    if (bounds.top < stickyHeight || bounds.bottom > window.innerHeight) {
-      window.scrollBy({ top: bounds.top - stickyHeight - 8 })
-    }
+    requestAnimationFrame(() => {
+      if (!pitch.isConnected) return
+      const controls = draft?.querySelector('.dice-controls')
+      const stickyHeight = controls && getComputedStyle(controls).position === 'sticky'
+        ? controls.getBoundingClientRect().height : 0
+      const bounds = pitch.getBoundingClientRect()
+      if (bounds.top < stickyHeight || bounds.bottom > window.innerHeight) {
+        window.scrollTo({ top: window.scrollY + bounds.top - stickyHeight - 8 })
+      }
+    })
   }
   async function selectSlot(slot: number) {
     if (busy) return

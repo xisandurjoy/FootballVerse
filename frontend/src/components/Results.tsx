@@ -16,8 +16,8 @@ export function Results({ result, host, rematchReady, pending, error, onLeave, o
 }) {
   return <main className="content-width results-page">
     <div className="champion"><Trophy size={48} strokeWidth={1.7} /><div><p className="eyebrow">CHAMPION</p><h1>{result.championName}</h1></div></div>
-    <h2>Tournament bracket</h2>
-    <div className="bracket">{result.rounds.map(round => <section className="bracket-round" key={round.name}>
+    <h2 id="tournament-bracket">Tournament bracket</h2>
+    <div className="bracket" role="region" aria-labelledby="tournament-bracket" tabIndex={0}>{result.rounds.map(round => <section className="bracket-round" key={round.name}>
       <h3>{round.name}</h3>{round.matches.map(match => <article className="match panel" key={match.home.id + match.away.id}>
         <MatchSide side={match.home} /><MatchSide side={match.away} />
       </article>)}
