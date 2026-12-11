@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "estimatedAlternatives": {
+    "LB": ["LWB"],
+    "RB": ["RWB"],
+    "LWB": ["LB", "LM"],
+    "RWB": ["RB", "RM"],
+    "DM": ["CM"],
+    "CM": ["DM"],
+    "AM": ["CM"],
+    "LM": ["LW"],
+    "RM": ["RW"],
+    "LW": ["LM"],
+    "RW": ["RM"],
+    "CF": ["ST", "AM"],
+    "ST": ["CF"]
+  },
+  "playerOverrides": {
+    "P-48955": ["AM", "CM"],
+    "P-50564": ["CF", "ST", "AM", "LW"]
+  }
+}

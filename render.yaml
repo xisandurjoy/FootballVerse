@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: footballverse
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    envVars:
+      - key: MONGODB_URI
+        sync: false

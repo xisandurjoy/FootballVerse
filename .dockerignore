@@ -1,0 +1,13 @@
+.git
+.idea
+.agents
+.codex
+.aws
+**/.env
+**/.env.*
+**/*.log
+**/__pycache__
+target
+frontend/node_modules
+frontend/dist
+datasets/portraits-v4/*.tmp
